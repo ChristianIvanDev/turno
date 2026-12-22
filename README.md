@@ -1,3 +1,5 @@
+<img src="demo/public/favicon.svg" width="72" height="72" alt="">
+
 # Turno
 
 **Una hora, una sola cita.** Turno es una API de reservaciones hecha con FastAPI y PostgreSQL. Aunque cincuenta personas pidan la misma hora en el mismo instante, solo una la aparta. Sirve para un consultorio, un taller, una sala de juntas o cualquier cosa que se reserve por hora.
