@@ -1,0 +1,21 @@
+[project]
+name = "turno"
+version = "1.0.0"
+description = "API de citas y reservaciones sin empalmes, con FastAPI y PostgreSQL."
+requires-python = ">=3.12"
+license = "MIT"
+dynamic = ["dependencies"] # requirements.txt
+
+[tool.pytest.ini_options]
+testpaths = ["pruebas"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 180
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S"]
+ignore = ["S608"] # las columnas que se interpolan son constantes del propio módulo
+
+[tool.ruff.lint.per-file-ignores]
+"pruebas/*" = ["S"]

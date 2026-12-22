@@ -1,0 +1,33 @@
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: turno
+      POSTGRES_DB: turno
+      POSTGRES_PASSWORD: ${DB_CLAVE:?Copia .env.example a .env}
+    volumes: [datos:/var/lib/postgresql/data]
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U turno -d turno]
+      interval: 2s
+      retries: 30
+    restart: unless-stopped
+
+  api:
+    build: .
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      DATABASE_URL: postgresql://turno:${DB_CLAVE}@db:5432/turno
+      CLAVE_ADMIN: ${CLAVE_ADMIN:?Copia .env.example a .env}
+      ORIGENES: ${ORIGENES:-}
+      LIMITE_POR_MINUTO: ${LIMITE_POR_MINUTO:-30}
+      MIGRAR_OPCIONES: ${MIGRAR_OPCIONES:-}
+    # Solo se ve desde este equipo. Para publicarla, pon delante un proxy con HTTPS.
+    ports: ["127.0.0.1:8000:8000"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+
+volumes:
+  datos:
