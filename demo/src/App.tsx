@@ -175,8 +175,8 @@ export function App() {
                   <legend>Día</legend>
                   <div className="dias">
                     {DIAS.map((d) => (
-                      <button key={d} type="button" className="dia" aria-pressed={d === dia} aria-label={fecha(d, { weekday: 'long', day: 'numeric', month: 'long' })} onClick={() => { setDia(d); if (!moviendo) dejar(); }}>
-                        <span>{fecha(d, { weekday: 'short' })}</span><strong>{fecha(d, { day: 'numeric' })}</strong>
+                      <button key={d} type="button" className="dia" aria-pressed={d === dia} onClick={() => { setDia(d); if (!moviendo) dejar(); }}>
+                        <span>{fecha(d, { weekday: 'short' })}</span><strong>{fecha(d, { day: 'numeric' })}</strong><span className="oculto">, {fecha(d, { weekday: 'long', day: 'numeric', month: 'long' })}</span>
                       </button>
                     ))}
                   </div>
