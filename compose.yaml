@@ -21,7 +21,7 @@ services:
       CLAVE_ADMIN: ${CLAVE_ADMIN:?Copia .env.example a .env}
       ORIGENES: ${ORIGENES:-}
       LIMITE_POR_MINUTO: ${LIMITE_POR_MINUTO:-30}
-      EN_CURSO_MAX: ${EN_CURSO_MAX:-40}
+      EN_CURSO_MAX: ${EN_CURSO_MAX:-60}
       PROCESOS: ${PROCESOS:-1}
       MIGRAR_OPCIONES: ${MIGRAR_OPCIONES:-}
     # Solo se ve desde este equipo. Para publicarla, pon delante un proxy con HTTPS.

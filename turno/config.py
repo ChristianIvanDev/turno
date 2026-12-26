@@ -8,7 +8,7 @@ class Config:
     clave_admin: str
     origenes: tuple[str, ...]
     limite_por_minuto: int
-    en_curso_max: int = 40
+    en_curso_max: int = 60
 
 
 def leer() -> Config:
@@ -22,7 +22,7 @@ def leer() -> Config:
     origenes = tuple(o.strip() for o in os.environ.get("ORIGENES", "").split(",") if o.strip())
     if "*" in origenes:
         raise RuntimeError("ORIGENES debe ser una lista de sitios, no «*».")
-    en_curso = int(os.environ.get("EN_CURSO_MAX", "40"))
+    en_curso = int(os.environ.get("EN_CURSO_MAX", "60"))
     if en_curso < 1:
         raise RuntimeError("EN_CURSO_MAX debe ser al menos 1.")
     return Config(base, clave, origenes, int(os.environ.get("LIMITE_POR_MINUTO", "30")), en_curso)
