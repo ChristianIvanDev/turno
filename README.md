@@ -85,9 +85,16 @@ Las rutas de administración piden la cabecera `X-Clave-Admin`. Todos los errore
 
 La primera versión entregaba la conexión con una dependencia de FastAPI. Funcionaba, hasta que 50 peticiones llegaron juntas: 33 recibieron un «503». Pedir la conexión y usarla ocurrían en hilos distintos, y con todos los hilos esperando conexión, quien ya la tenía se quedaba sin hilo para seguir. Ahora cada petición abre, consulta y confirma en el mismo hilo.
 
+## Cuánta gente aguanta
+
+En una máquina con 4 núcleos atendía bien hasta a 80 personas nuevas por segundo; ahora, hasta a 160 con cuatro procesos. La medición completa, con lo que se rompió primero, está en [Marea](https://github.com/ChristianIvanDev/marea).
+
+- `PROCESOS`: cada uno aprovecha un núcleo. No pongas más que los núcleos que tengas libres.
+- `EN_CURSO_MAX`: cuántas peticiones atiende a la vez cada proceso. A las demás les contesta 503 al momento, en vez de formarlas hasta que todas tarden. Primero rechaza a quien llega y al final a quien ya está apartando.
+
 ## Pruebas
 
-39 pruebas contra un PostgreSQL real, sin simularlo. Las de [concurrencia](pruebas/test_concurrencia.py) lanzan hilos que arrancan al mismo tiempo:
+43 pruebas contra un PostgreSQL real, sin simularlo. Las de [concurrencia](pruebas/test_concurrencia.py) lanzan hilos que arrancan al mismo tiempo:
 
 - 50 personas por la misma hora: una cita y 49 rechazos;
 - 20 reintentos simultáneos con la misma clave: una sola cita;
