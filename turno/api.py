@@ -39,10 +39,14 @@ async def base(peticion: Request) -> ConnectionPool:
     return peticion.app.state.pool
 
 
-# Cada ruta abre su transacción con `with db.connection()`, y no con una dependencia que la entregue abierta.
+# Cada ruta pide su conexión con `with db.connection()`, y no con una dependencia que la entregue abierta.
 # Así pedir la conexión, consultar y confirmar pasan en un solo hilo. Repartido en varios, con muchas
 # peticiones juntas todos los hilos esperan conexión y quien ya la tiene se queda sin hilo para seguir.
 # De paso, un 201 significa que la cita ya quedó guardada.
+#
+# Las conexiones van en autocommit: cada orden ya es una transacción completa (apartar, mover y cancelar son una
+# sola función), y así se ahorran los viajes de BEGIN y COMMIT. Quien mande varias órdenes que deban quedar juntas
+# las envuelve en `con.transaction()`.
 Base = Annotated[ConnectionPool, Depends(base)]
 
 
@@ -156,7 +160,7 @@ def crear_servicio(s: m.ServicioNuevo, db: Base) -> m.Servicio:
 @admin.post("/recursos", status_code=201)
 def crear_recurso(r: m.RecursoNuevo, db: Base) -> m.Recurso:
     servicios = sorted(set(r.servicios))
-    with db.connection() as con:
+    with db.connection() as con, con.transaction():
         fila = con.execute("INSERT INTO recursos (nombre, zona) VALUES (%s, %s) RETURNING id", (r.nombre, r.zona)).fetchone()
         with con.cursor() as cur:
             cur.executemany("INSERT INTO recurso_servicio VALUES (%s, %s)", [(fila["id"], s) for s in servicios])
@@ -221,6 +225,63 @@ def error_de_base(_: Request, e: psycopg.Error) -> JSONResponse:
 CODIGOS = {401: "sin_permiso", 404: "no_existe", 405: "metodo_no_permitido", 422: "dato_no_valido", 429: "demasiadas_peticiones"}
 
 
+class Cupo:
+    """Tope de peticiones en curso por proceso. Lo que no cabe recibe un 503 al momento, en vez de hacer fila.
+
+    Sin tope, cuando llega más gente de la que se alcanza a atender, la fila crece y todos esperan hasta rendirse.
+    El tope es por escalones: primero se le dice que no a quien apenas entra, después a quien busca hora y al
+    final a quien ya está apartando. Así no se tira el trabajo hecho para alguien que iba a la mitad.
+    """
+
+    def __init__(self, app, en_curso_max: int):
+        self.app = app
+        self.max = en_curso_max
+        self.en_curso = 0
+
+    def tope(self, ruta: str) -> int:
+        if ruta in ("/recursos", "/servicios"):
+            return self.max
+        return self.max * (2 if ruta.endswith("/disponibilidad") else 3)
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope["path"] == "/salud":
+            return await self.app(scope, receive, send)
+        if self.en_curso >= self.tope(scope["path"]):
+            return await sin_lugar()(scope, receive, send)
+        self.en_curso += 1
+        try:
+            await self.app(scope, receive, send)
+        finally:
+            self.en_curso -= 1
+
+
+class Cabeceras:
+    """Cabeceras de seguridad en cada respuesta.
+
+    Es ASGI a mano y no `@app.middleware("http")`, que por dentro abre una tarea y una cola por petición.
+    """
+
+    FIJAS = [(b"x-content-type-options", b"nosniff"), (b"referrer-policy", b"no-referrer"), (b"x-frame-options", b"DENY")]
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        async def con_cabeceras(mensaje):
+            if mensaje["type"] == "http.response.start":
+                cabeceras = [*mensaje["headers"], *self.FIJAS]
+                if not any(nombre == b"cache-control" for nombre, _ in cabeceras):
+                    cabeceras.append((b"cache-control", b"no-store"))
+                mensaje = {**mensaje, "headers": cabeceras}
+            await send(mensaje)
+
+        await self.app(scope, receive, con_cabeceras if scope["type"] == "http" else send)
+
+
+def sin_lugar() -> JSONResponse:
+    return error(503, "sin_servicio", "Hay mucha demanda. Intenta de nuevo.", **{"Retry-After": "5"})
+
+
 def crear(config: Config | None = None) -> FastAPI:
     config = config or leer()
 
@@ -232,7 +293,7 @@ def crear(config: Config | None = None) -> FastAPI:
             max_size=10,
             timeout=10,
             check=ConnectionPool.check_connection,
-            kwargs={"row_factory": dict_row, "options": "-c statement_timeout=5000 -c lock_timeout=4000"},
+            kwargs={"autocommit": True, "row_factory": dict_row, "options": "-c statement_timeout=5000 -c lock_timeout=4000"},
         ) as pool:
             app.state.pool = pool
             yield
@@ -244,7 +305,7 @@ def crear(config: Config | None = None) -> FastAPI:
     app.include_router(admin)
 
     app.add_exception_handler(psycopg.Error, error_de_base)
-    app.add_exception_handler(PoolTimeout, lambda _, __: error(503, "sin_servicio", "Hay mucha demanda. Intenta de nuevo.", **{"Retry-After": "5"}))
+    app.add_exception_handler(PoolTimeout, lambda _, __: sin_lugar())
 
     @app.exception_handler(ErrorHttp)
     async def de_http(_: Request, e: ErrorHttp):
@@ -256,14 +317,8 @@ def crear(config: Config | None = None) -> FastAPI:
         partes = [f"{'.'.join(str(x) for x in d['loc'][1:]) or 'cuerpo'}: {d['msg']}" for d in e.errors()[:5]]
         return error(422, "dato_no_valido", "; ".join(partes))
 
-    @app.middleware("http")
-    async def cabeceras(peticion: Request, siguiente):
-        r = await siguiente(peticion)
-        r.headers["X-Content-Type-Options"] = "nosniff"
-        r.headers["Referrer-Policy"] = "no-referrer"
-        r.headers["X-Frame-Options"] = "DENY"
-        r.headers.setdefault("Cache-Control", "no-store")
-        return r
+    app.add_middleware(Cupo, en_curso_max=config.en_curso_max)
+    app.add_middleware(Cabeceras)
 
     if config.origenes:
         app.add_middleware(

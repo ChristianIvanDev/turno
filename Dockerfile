@@ -8,4 +8,4 @@ COPY turno turno
 RUN useradd --system --no-create-home turno
 USER turno
 EXPOSE 8000
-CMD ["sh", "-c", "python -m turno.migrar $MIGRAR_OPCIONES && exec uvicorn --factory turno.api:crear --host 0.0.0.0 --port 8000 --no-server-header"]
+CMD ["sh", "-c", "python -m turno.migrar $MIGRAR_OPCIONES && exec uvicorn --factory turno.api:crear --host 0.0.0.0 --port 8000 --no-server-header --no-access-log --http httptools --workers ${PROCESOS:-1}"]
